@@ -84,6 +84,9 @@ input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--
 .closed p{font-size:var(--fs-md);color:var(--purple);margin:0}
 
 /* ===== Admin ===== */
+.notice{display:flex;align-items:center;gap:var(--s4);flex-wrap:wrap;background:var(--purple-l);border-left:6px solid var(--purple);border-radius:var(--r-ctl);padding:var(--s3) var(--s4);margin:var(--s3) 0;font-size:var(--fs-sm)}
+.notice.warn{background:#f6efd9;border-left-color:var(--gold)}
+.checks label.dim{opacity:.5}
 .admin{padding:var(--s5);max-width:1200px;margin:0 auto}
 .toolbar{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;margin:var(--s3) 0}
 .seg{display:flex;flex-wrap:wrap;gap:var(--s1)}

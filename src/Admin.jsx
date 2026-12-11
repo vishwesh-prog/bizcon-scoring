@@ -149,29 +149,39 @@ function Push({ data, rounds }) {
   const [r, setR] = useState(1);
   const [teamId, setTeamId] = useState('');
   const [sel, setSel] = useState({});
+  const [msg, setMsg] = useState('');
   const js = data.judges.filter((j) => j.round === r).sort(byName);
-  const eligible = js.filter((j) => teamId && j.team_ids.includes(teamId));
-  const status = rounds.find((x) => x.id === r)?.status;
-  const push = (ids, t) => sb.from('judges').update({ current_team: t }).in('id', ids);
-  const picked = eligible.filter((j) => sel[j.id] ?? true).map((j) => j.id);
+  const isOpen = rounds.find((x) => x.id === r)?.status === 'open';
+  const ok = (j) => !!teamId && j.team_ids.includes(teamId);
+  const picked = js.filter((j) => ok(j) && (sel[j.id] ?? true)).map((j) => j.id);
   const tn = (id) => data.teams.find((t) => t.id === id)?.name;
+  async function push(ids, t, done) {
+    const { error } = await sb.from('judges').update({ current_team: t }).in('id', ids);
+    setMsg(error ? `Could not push: ${error.message}` : done);
+  }
   return (
     <>
-      <RoundPicker r={r} setR={(n) => { setR(n); setTeamId(''); }} />
-      <p className="muted">Round is {status}. Judges only see a team while the round is open.</p>
-      <label className="fld">Team<select value={teamId} onChange={(e) => { setTeamId(e.target.value); setSel({}); }}>
+      <RoundPicker r={r} setR={(n) => { setR(n); setTeamId(''); setMsg(''); }} />
+      {!isOpen && (
+        <div className="notice warn">Round {r} is closed, so judges only see the banner. Open it for pushed teams to appear.
+          <button className="primary" onClick={() => sb.from('rounds').update({ status: 'open' }).eq('id', r)}>Open round {r} now</button></div>)}
+      <label className="fld">Team<select value={teamId} onChange={(e) => { setTeamId(e.target.value); setSel({}); setMsg(''); }}>
         <option value="">Choose a team</option>{data.teams.filter((t) => t.max_round >= r).sort(byName).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
       {teamId && <>
-        <p>Judges with this team assigned. Untick a judge to skip them.</p>
-        <div className="checks">{eligible.map((j) => <label key={j.id}><input type="checkbox" checked={sel[j.id] ?? true} onChange={(e) => setSel({ ...sel, [j.id]: e.target.checked })} />{j.name} <small>Panel {j.panel}</small></label>)}
-          {!eligible.length && <p className="muted">No judge in this round has this team assigned.</p>}</div>
-        <button className="primary" disabled={!picked.length} onClick={() => push(picked, teamId)}>Push to {picked.length} judge{picked.length === 1 ? '' : 's'}</button></>}
+        <p>Untick a judge to skip them. Judges without this team assigned are greyed out.</p>
+        <div className="checks">{js.map((j) => (
+          <label key={j.id} className={ok(j) ? '' : 'dim'}>
+            <input type="checkbox" disabled={!ok(j)} checked={ok(j) && (sel[j.id] ?? true)} onChange={(e) => setSel({ ...sel, [j.id]: e.target.checked })} />
+            {j.name} <small>Panel {j.panel}{ok(j) ? '' : ' · not assigned'}</small></label>))}
+          {!js.length && <p className="muted">No judges in this round yet. Add them in the Judges tab.</p>}</div>
+        <button className="primary" disabled={!picked.length} onClick={() => push(picked, teamId, `Pushed ${tn(teamId)} to ${picked.length} judge${picked.length === 1 ? '' : 's'}.`)}>Push to {picked.length} judge{picked.length === 1 ? '' : 's'}</button></>}
+      <p className="msg" role="status">{msg}</p>
       <table className="rank"><thead><tr><th>Judge</th><th>Panel</th><th>On screen now</th><th>Saved</th><th></th></tr></thead>
         <tbody>{js.map((j) => (
           <tr key={j.id}><td>{j.name}</td><td>{j.panel}</td><td>{tn(j.current_team) ?? '–'}</td>
             <td>{j.current_team && data.scores.some((s) => s.judge_id === j.id && s.team_id === j.current_team) ? '✓' : ''}</td>
-            <td>{j.current_team && <button className="ghost" onClick={() => push([j.id], null)}>Clear</button>}</td></tr>))}</tbody></table>
-      {js.length > 0 && <button className="ghost" onClick={() => push(js.map((j) => j.id), null)}>Clear all judges in this round</button>}
+            <td>{j.current_team && <button className="ghost" onClick={() => push([j.id], null, `Cleared ${j.name}.`)}>Clear</button>}</td></tr>))}</tbody></table>
+      {js.length > 0 && <button className="ghost" onClick={() => push(js.map((j) => j.id), null, 'Cleared all judges in this round.')}>Clear all judges in this round</button>}
     </>
   );
 }
