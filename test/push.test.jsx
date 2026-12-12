@@ -15,6 +15,8 @@ vi.mock('../src/supabase', () => ({
   sb: { from: (t) => ({ update: (p) => ({ eq: (c, v) => { calls.push({ t, p, c, v }); return Promise.resolve({}); } }) }) },
 }));
 import Admin from '../src/Admin';
+import { beforeEach } from 'vitest';
+beforeEach(() => { window.location.hash = ''; calls.length = 0; });
 
 afterEach(cleanup);
 describe('panel push', () => {
@@ -42,5 +44,19 @@ describe('panel push', () => {
     render(<Admin onLogout={() => {}} />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[1]);
     expect(calls[0].p.current_team).toBe('t2');
+  });
+});
+
+describe('judges tab', () => {
+  it('moves a judge to another panel and keeps the tab after re-render', () => {
+    DB.panels.push({ id: 'p2', round: 1, name: 'Panel 2', team_ids: [], current_team: null });
+    window.location.hash = '#Judges';
+    const { rerender } = render(<Admin onLogout={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'Judges' })).toBeTruthy();
+    const selects = screen.getAllByRole('combobox').filter((s) => s.value === 'p1');
+    fireEvent.change(selects[0], { target: { value: 'p2' } });
+    expect(calls[0]).toEqual({ t: 'judges', p: { panel_id: 'p2', round: 1, recused: [] }, c: 'id', v: 'j1' });
+    rerender(<Admin onLogout={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'Judges' })).toBeTruthy();
   });
 });

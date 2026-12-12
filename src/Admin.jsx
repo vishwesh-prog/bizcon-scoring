@@ -4,11 +4,14 @@ import * as XLSX from 'xlsx';
 import { sb, useTable } from './supabase';
 import { criteriaFor, compute, marksOf, ROUND_NAMES } from './scoring';
 
-const TABS = ['Teams', 'Panels', 'Settings', 'Live', 'Results'];
+const TABS = ['Teams', 'Panels', 'Judges', 'Settings', 'Live', 'Results'];
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
 
 export default function Admin({ onLogout }) {
-  const [tab, setTab] = useState('Live');
+  const [tab, setTabRaw] = useState(() => { const h = decodeURIComponent(window.location.hash.slice(1)); return TABS.includes(h) ? h : 'Live'; });
+  const setTab = (t) => { setTabRaw(t); window.history.replaceState(null, '', '#' + t); };
+  const [round, setRoundRaw] = useState(() => +sessionStorage.getItem('bz-round') || 1);
+  const setRound = (n) => { setRoundRaw(n); sessionStorage.setItem('bz-round', n); };
   const [teams] = useTable('teams');
   const [judges] = useTable('judges');
   const [panels] = useTable('panels');
@@ -24,7 +27,7 @@ export default function Admin({ onLogout }) {
     penalties: Object.fromEntries(pens.map((p) => [p.team_id, p.amount])),
     audience: Object.fromEntries(aud.map((a) => [a.team_id, a.score])),
   };
-  const P = { data, rounds: [...rounds].sort((a, b) => a.id - b.id), settings, go: setTab };
+  const P = { data, rounds: [...rounds].sort((a, b) => a.id - b.id), settings, go: setTab, round, setRound };
   return (
     <>
       <header className="bar"><span className="brand">BizCon 2026 · Admin</span>
@@ -34,6 +37,7 @@ export default function Admin({ onLogout }) {
         <h2>{tab}</h2>
         {tab === 'Teams' && <Teams {...P} />}
         {tab === 'Panels' && <Panels {...P} />}
+        {tab === 'Judges' && <Judges {...P} />}
         {tab === 'Settings' && <Rounds {...P} />}
         {tab === 'Live' && <Live {...P} />}
         {tab === 'Results' && <Results {...P} />}
@@ -50,8 +54,7 @@ const panelOf = (data, r, teamId) => data.panels.find((p) => p.round === r && p.
 const judgesOf = (data, r, teamId) => { const p = panelOf(data, r, teamId); return p ? data.judges.filter((j) => j.panel_id === p.id && !j.recused.includes(teamId)) : []; };
 
 /* ---------- Live: show teams to panels ---------- */
-function Live({ data, rounds, go }) {
-  const [r, setR] = useState(1);
+function Live({ data, rounds, go, round: r, setRound: setR }) {
   const open = rounds.find((x) => x.id === r)?.status === 'open';
   const ps = data.panels.filter((p) => p.round === r).sort(byName);
   const toggle = () => {
@@ -139,9 +142,8 @@ function PanelCard({ p, data }) {
   );
 }
 
-/* ---------- Panels: set up panels, judges and teams ---------- */
-function Panels({ data, rounds, settings }) {
-  const [r, setR] = useState(1);
+/* ---------- Panels: panel names and their teams ---------- */
+function Panels({ data, go, round: r, setRound: setR }) {
   const ps = data.panels.filter((p) => p.round === r).sort(byName);
   const pool = data.teams.filter((t) => t.max_round >= r);
   const taken = new Set(ps.flatMap((p) => p.team_ids));
@@ -155,52 +157,31 @@ function Panels({ data, rounds, settings }) {
   return (
     <>
       <RoundPicker r={r} setR={setR} />
-      <p className="muted">One panel is judged together. A team belongs to one panel per round. You push teams to the panel, not to individual judges.</p>
+      <p className="muted">A panel is a group of judges who score the same teams. A team belongs to one panel per round. Judges are managed in the Judges tab.</p>
       <div className="toolbar"><button className="primary" onClick={add}>Add panel</button>
         <button disabled={!ps.length || !free.length} onClick={split}>Split {free.length} unassigned teams evenly</button>
         <span className={free.length ? 'err' : 'muted'}>{pool.length - free.length} of {pool.length} teams assigned</span></div>
-      {!ps.length && <p className="muted">Add a panel, then add its judges and teams.</p>}
-      <div className="panels">{ps.map((p) => <PanelSetup key={p.id} p={p} ps={ps} pool={pool} data={data} settings={settings} />)}</div>
+      {!ps.length && <p className="muted">Add a panel, then assign its teams.</p>}
+      <div className="panels">{ps.map((p) => <PanelSetup key={p.id} p={p} ps={ps} pool={pool} data={data} go={go} />)}</div>
     </>
   );
 }
 
-function PanelSetup({ p, ps, pool, data, settings }) {
+function PanelSetup({ p, ps, pool, data, go }) {
   const [q, setQ] = useState('');
-  const [nj, setNj] = useState({ name: '', pin: '' });
-  const [err, setErr] = useState('');
   const judges = data.judges.filter((j) => j.panel_id === p.id).sort(byName);
   const others = new Set(ps.filter((x) => x.id !== p.id).flatMap((x) => x.team_ids));
   const avail = pool.filter((t) => !others.has(t.id) && t.name.toLowerCase().includes(q.toLowerCase())).sort(byName);
   const setTeams = (ids) => sb.from('panels').update({ team_ids: ids }).eq('id', p.id);
   const toggle = (id) => setTeams(p.team_ids.includes(id) ? p.team_ids.filter((x) => x !== id) : [...p.team_ids, id]);
-  const pinOk = (pin, self) => /^\d{4}$/.test(pin) && pin !== settings.admin_pin && !data.judges.some((j) => j.pin === pin && j.id !== self);
-  async function addJudge() {
-    if (!nj.name.trim()) return setErr('Enter the judge’s name.');
-    if (!pinOk(nj.pin)) return setErr('The PIN must be 4 digits and not used by anyone else.');
-    const { error } = await sb.from('judges').insert({ name: nj.name.trim(), pin: nj.pin, round: p.round, panel_id: p.id });
-    if (error) return setErr(error.message);
-    setErr(''); setNj({ name: '', pin: '' });
-  }
-  async function editPin(j, e) {
-    if (e.target.value === j.pin) return;
-    if (!pinOk(e.target.value, j.id)) { setErr('That PIN is invalid or already used.'); e.target.value = j.pin; return; }
-    setErr(''); await sb.from('judges').update({ pin: e.target.value }).eq('id', j.id);
-  }
   return (
     <section className="panel">
       <header><input className="title" defaultValue={p.name} onBlur={(e) => e.target.value.trim() && e.target.value !== p.name && sb.from('panels').update({ name: e.target.value.trim() }).eq('id', p.id)} />
         <button className="ghost" onClick={() => window.confirm(`Delete ${p.name}, its judges and their scores?`) && sb.from('panels').delete().eq('id', p.id)}>Delete panel</button></header>
-      <h3>Judges ({judges.length})</h3>
-      <table><thead><tr><th>Name</th><th>PIN</th><th></th></tr></thead>
-        <tbody>{judges.map((j) => (
-          <tr key={j.id + j.pin}><td><input className="cell" defaultValue={j.name} onBlur={(e) => e.target.value.trim() && e.target.value !== j.name && sb.from('judges').update({ name: e.target.value.trim() }).eq('id', j.id)} /></td>
-            <td><input className="cell mono" defaultValue={j.pin} maxLength={4} inputMode="numeric" onBlur={(e) => editPin(j, e)} /></td>
-            <td><button className="ghost" onClick={() => window.confirm(`Delete ${j.name} and their scores?`) && sb.from('judges').delete().eq('id', j.id)}>Delete</button></td></tr>))}
-          <tr><td><input placeholder="Judge name" value={nj.name} onChange={(e) => setNj({ ...nj, name: e.target.value })} /></td>
-            <td><input placeholder="PIN" className="mono" value={nj.pin} maxLength={4} inputMode="numeric" onChange={(e) => setNj({ ...nj, pin: e.target.value.replace(/\D/g, '') })} /></td>
-            <td><button className="primary" onClick={addJudge}>Add judge</button></td></tr></tbody></table>
-      <p className="err">{err}</p>
+      <div className="chips">
+        {judges.map((j) => <span key={j.id} className="jchip"><b>{j.name}</b><em className="mono">{j.pin}</em></span>)}
+        {!judges.length && <span className="err">No judges yet</span>}
+        <button className="ghost" onClick={() => go('Judges')}>Edit judges</button></div>
       <h3>Teams ({p.team_ids.length}) <small>queue order is set on the Live tab</small></h3>
       <div className="toolbar"><input placeholder="Search teams" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="ghost" onClick={() => setTeams([...new Set([...p.team_ids, ...avail.map((t) => t.id)])])}>Add all shown</button>
@@ -211,9 +192,105 @@ function PanelSetup({ p, ps, pool, data, settings }) {
   );
 }
 
+/* ---------- Judges: one table for everyone ---------- */
+function Judges({ data, settings }) {
+  const [rf, setRf] = useState(0);
+  const [nj, setNj] = useState({ name: '', pin: '', panel_id: '' });
+  const [bulk, setBulk] = useState('');
+  const [bulkPanel, setBulkPanel] = useState('');
+  const [msg, setMsg] = useState('');
+  const panels = [...data.panels].sort((a, b) => a.round - b.round || byName(a, b));
+  const label = (p) => `Round ${p.round} · ${p.name}`;
+  const used = () => new Set([settings.admin_pin, ...data.judges.map((j) => j.pin)]);
+  const randomPin = (taken) => { for (let i = 0; i < 1000; i++) { const p = String(Math.floor(Math.random() * 10000)).padStart(4, '0'); if (!taken.has(p)) { taken.add(p); return p; } } return ''; };
+  const pinOk = (pin, self) => /^\d{4}$/.test(pin) && pin !== settings.admin_pin && !data.judges.some((j) => j.pin === pin && j.id !== self);
+  const panelOf2 = (id) => panels.find((p) => p.id === id);
+
+  async function add() {
+    const p = panelOf2(nj.panel_id);
+    if (!nj.name.trim()) return setMsg('Enter the judge’s name.');
+    if (!p) return setMsg('Choose a panel.');
+    const pin = nj.pin || randomPin(used());
+    if (!pinOk(pin)) return setMsg('The PIN must be 4 digits and not used by anyone else.');
+    const { error } = await sb.from('judges').insert({ name: nj.name.trim(), pin, round: p.round, panel_id: p.id });
+    if (error) return setMsg(error.message);
+    setMsg(`Added ${nj.name.trim()} with PIN ${pin}.`); setNj({ ...nj, name: '', pin: '' });
+  }
+  async function addBulk() {
+    const p = panelOf2(bulkPanel);
+    if (!p) return setMsg('Choose a panel for the pasted judges.');
+    const taken = used(), rows = [];
+    for (const line of bulk.split('\n').map((l) => l.trim()).filter(Boolean)) {
+      const [name, pin = ''] = line.split(/[,\t]/).map((x) => x.trim());
+      let pn = pin;
+      if (!/^\d{4}$/.test(pn) || taken.has(pn)) pn = randomPin(taken); else taken.add(pn);
+      rows.push({ name, pin: pn, round: p.round, panel_id: p.id });
+    }
+    if (!rows.length) return setMsg('Paste one judge per line: Name, PIN (PIN is optional).');
+    const { error } = await sb.from('judges').insert(rows);
+    if (error) return setMsg(error.message);
+    setMsg(`Added ${rows.length} judges to ${label(p)}.`); setBulk('');
+  }
+
+  const shown = panels.filter((p) => !rf || p.round === rf);
+  const orphans = data.judges.filter((j) => !j.panel_id);
+  return (
+    <>
+      <div className="seg">{[0, 1, 2, 3].map((n) => <button key={n} className={n === rf ? 'on' : ''} onClick={() => setRf(n)}>{n ? `Round ${n}` : 'All rounds'}</button>)}</div>
+      <section className="panel addbox">
+        <h3>Add a judge</h3>
+        <div className="form">
+          <label>Name<input value={nj.name} onChange={(e) => setNj({ ...nj, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && add()} /></label>
+          <label>PIN (blank = random)<input className="mono" value={nj.pin} maxLength={4} inputMode="numeric" onChange={(e) => setNj({ ...nj, pin: e.target.value.replace(/\D/g, '') })} onKeyDown={(e) => e.key === 'Enter' && add()} /></label>
+          <label>Panel<select value={nj.panel_id} onChange={(e) => setNj({ ...nj, panel_id: e.target.value })}><option value="">Choose a panel</option>{panels.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}</select></label>
+          <button className="primary" onClick={add}>Add judge</button>
+        </div>
+        <details><summary>Add many at once</summary>
+          <div className="form"><label>One per line: Name, PIN (PIN optional)<textarea rows={4} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'Asha Rao, 4821\nVikram Shah'} /></label>
+            <label>Panel<select value={bulkPanel} onChange={(e) => setBulkPanel(e.target.value)}><option value="">Choose a panel</option>{panels.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}</select></label>
+            <button onClick={addBulk}>Add all</button></div></details>
+        <p className="msg" role="status">{msg}</p>
+      </section>
+      {!panels.length && <p className="muted">Create a panel first in the Panels tab, then add its judges here.</p>}
+      <table className="rank judges"><thead><tr><th>Name</th><th>PIN</th><th>Panel</th><th></th><th></th></tr></thead>
+        <tbody>
+          {shown.map((p) => {
+            const js = data.judges.filter((j) => j.panel_id === p.id).sort(byName);
+            return [
+              <tr key={p.id} className="grp"><td colSpan={5}>{label(p)} <small>{js.length} judge{js.length === 1 ? '' : 's'}</small></td></tr>,
+              ...js.map((j) => <JudgeRow key={j.id} j={j} panels={panels} label={label} pinOk={pinOk} />),
+            ];
+          })}
+          {!rf && orphans.length > 0 && [<tr key="o" className="grp"><td colSpan={5}>No panel</td></tr>, ...orphans.map((j) => <JudgeRow key={j.id} j={j} panels={panels} label={label} pinOk={pinOk} />)]}
+        </tbody></table>
+    </>
+  );
+}
+
+function JudgeRow({ j, panels, label, pinOk }) {
+  const [err, setErr] = useState('');
+  const [saved, setSaved] = useState(false);
+  async function upd(patch) {
+    const { error } = await sb.from('judges').update(patch).eq('id', j.id);
+    if (error) return setErr(error.message);
+    setErr(''); setSaved(true); setTimeout(() => setSaved(false), 1500);
+  }
+  const enter = (e) => e.key === 'Enter' && e.target.blur();
+  return (
+    <tr>
+      <td><input className="cell" defaultValue={j.name} onKeyDown={enter} onBlur={(e) => e.target.value.trim() && e.target.value !== j.name && upd({ name: e.target.value.trim() })} /></td>
+      <td><input className="cell mono" defaultValue={j.pin} maxLength={4} inputMode="numeric" onKeyDown={enter}
+        onBlur={(e) => { const v = e.target.value; if (v === j.pin) return; if (!pinOk(v, j.id)) { setErr('PIN must be 4 digits and unused.'); e.target.value = j.pin; } else upd({ pin: v }); }} /></td>
+      <td><select value={j.panel_id || ''} onChange={(e) => { const p = panels.find((x) => x.id === e.target.value); if (p) upd({ panel_id: p.id, round: p.round, recused: [] }); }}>
+        {!j.panel_id && <option value="">No panel</option>}{panels.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}</select></td>
+      <td className="stat">{err ? <span className="err">{err}</span> : saved ? <span className="saved">Saved ✓</span> : ''}</td>
+      <td><button className="ghost" onClick={() => window.confirm(`Delete ${j.name} and their scores?`) && sb.from('judges').delete().eq('id', j.id)}>Delete</button></td>
+    </tr>
+  );
+}
+
 /* ---------- Results ---------- */
-function Results({ data, rounds }) {
-  const [r, setR] = useState(1);
+function Results({ data, rounds, round: r, setRound: setR }) {
   const [open, setOpen] = useState(null);
   const N = rounds.find((x) => x.id === r)?.shortlist_n ?? 0;
   const res = useMemo(() => compute(r, data, N), [r, N, data.teams, data.judges, data.scores, data.penalties, data.audience, data.aud]); // eslint-disable-line

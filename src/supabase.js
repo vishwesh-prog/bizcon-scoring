@@ -21,7 +21,7 @@ export function useTable(table, { col, val, ord, live = true, poll = 0 } = {}) {
       if (data.length < 1000) break;
       from += 1000;
     }
-    setRows(all);
+    setRows((prev) => (JSON.stringify(prev) === JSON.stringify(all) ? prev : all));
     setReady(true);
   }, [table, col, val, ord]);
   useEffect(() => {

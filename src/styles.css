@@ -57,6 +57,14 @@ input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--
 .crest span{font:var(--fs-md) var(--font-display)}.crest b{color:var(--gold);font-size:var(--fs-md)}
 .pin{width:12rem;min-height:3.5rem;text-align:center;font-size:var(--fs-lg);letter-spacing:.5em;padding-left:.9em;border:2px solid var(--maroon)}
 
+.addbox{margin:var(--s4) 0}
+.addbox details{margin-top:var(--s2)}
+.addbox summary{cursor:pointer;color:var(--purple);font-weight:var(--fw-semi);font-size:var(--fs-sm)}
+textarea{font:inherit;font-size:var(--fs-sm);border:1px solid var(--line);border-radius:var(--r-ctl);padding:var(--s2) var(--s3);min-width:18rem}
+.judges tr.grp td{background:var(--purple-l);color:var(--maroon-d);font-weight:var(--fw-bold);font-size:var(--fs-sm)}
+.judges td.stat{min-width:9rem;font-size:var(--fs-xs)}
+.judges td select{min-width:12rem}
+.saved{color:#2f7a3a;font-weight:var(--fw-bold)}
 .link{font-size:var(--fs-xs);font-weight:var(--fw-bold);border-radius:99px;padding:0 var(--s3);line-height:1.8;background:#ffffff22}
 .link::before{content:"● ";color:var(--gold)}
 .link.live::before{color:#7be08b}
