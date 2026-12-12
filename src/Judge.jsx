@@ -22,11 +22,11 @@ function Slider({ value, best, onChange, disabled, label }) {
 }
 
 export default function Judge({ id, onLogout }) {
-  const [js, , jready] = useTable('judges', { col: 'id', val: id });
-  const [rounds] = useTable('rounds');
-  const [st] = useTable('settings');
-  const [teams] = useTable('teams');
-  const [panels] = useTable('panels');
+  const [js, , jready] = useTable('judges', { col: 'id', val: id, poll: 3000 });
+  const [rounds] = useTable('rounds', { poll: 3000 });
+  const [st] = useTable('settings', { poll: 3000 });
+  const [teams] = useTable('teams', { poll: 3000 });
+  const [panels, , , pstat] = useTable('panels', { poll: 3000 });
   const [mine, reload, ready] = useTable('scores', { col: 'judge_id', val: id, live: false, ord: 'id' });
   const me = js[0], settings = st[0];
   const round = rounds.find((r) => r.id === me?.round);
@@ -37,6 +37,7 @@ export default function Judge({ id, onLogout }) {
 
   useEffect(() => {
     if (!team || !ready) return;
+    window.scrollTo(0, 0);
     const p = {};
     mine.filter((s) => s.team_id === team.id).forEach((s) => { p[s.criterion] = +s.pct; });
     setPcts(p); setMsg('');
@@ -46,7 +47,7 @@ export default function Judge({ id, onLogout }) {
   if (!me || !round || !settings) return <p className="load">Loading…</p>;
 
   const head = (
-    <header className="bar"><span className="brand">BizCon 2026</span><span className="who">{me.name} · {ROUND_NAMES[me.round]} · {panel?.name ?? 'No panel'}</span><button className="ghost" onClick={onLogout}>Sign out</button></header>
+    <header className="bar"><span className="brand">BizCon 2026</span><span className="who">{me.name} · {ROUND_NAMES[me.round]} · {panel?.name ?? 'No panel'}</span><span className={`link ${pstat}`} title="Screen updates automatically">{pstat === 'live' ? 'Live' : 'Syncing'}</span><button className="ghost" onClick={onLogout}>Sign out</button></header>
   );
   if (round.status !== 'open') {
     return <>{head}<main className="closed"><h1>{settings.banner}</h1><p>{settings.instruction}</p></main></>;

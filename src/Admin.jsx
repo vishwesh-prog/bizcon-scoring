@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { sb, useTable } from './supabase';
@@ -71,8 +71,12 @@ function Live({ data, rounds, go }) {
 }
 
 function PanelCard({ p, data }) {
+  const [drag, setDrag] = useState(null);
+  const [local, setLocal] = useState(null);          // optimistic queue order until the server confirms
+  useEffect(() => setLocal(null), [p.team_ids.join()]);
+  const ids = local ?? p.team_ids;
   const judges = data.judges.filter((j) => j.panel_id === p.id).sort(byName);
-  const teams = p.team_ids.map((id) => data.teams.find((t) => t.id === id)).filter(Boolean).sort(byName);
+  const teams = ids.map((id) => data.teams.find((t) => t.id === id)).filter(Boolean);   // the queue, in order
   const need = (tid) => judges.filter((j) => !j.recused.includes(tid));
   const scored = (j, tid) => data.scores.some((s) => s.judge_id === j.id && s.team_id === tid);
   const done = (tid) => need(tid).length > 0 && need(tid).every((j) => scored(j, tid));
@@ -80,6 +84,18 @@ function PanelCard({ p, data }) {
   const i = live ? teams.indexOf(live) : -1;
   const next = [...teams.slice(i + 1), ...teams.slice(0, i + 1)].find((t) => t.id !== p.current_team && !done(t.id));
   const show = (id) => sb.from('panels').update({ current_team: id }).eq('id', p.id);
+  const save = (order) => { setLocal(order); sb.from('panels').update({ team_ids: order }).eq('id', p.id); };
+  const move = (id, beforeId) => {
+    const rest = ids.filter((x) => x !== id);
+    rest.splice(beforeId ? rest.indexOf(beforeId) : rest.length, 0, id);
+    save(rest);
+  };
+  const nudge = (id, d) => {
+    const o = [...ids], a = o.indexOf(id), b = a + d;
+    if (b < 0 || b >= o.length) return;
+    [o[a], o[b]] = [o[b], o[a]];
+    save(o);
+  };
   const recuse = (j) => {
     if (!live) return;
     const rec = j.recused.includes(live.id) ? j.recused.filter((x) => x !== live.id) : [...j.recused, live.id];
@@ -104,12 +120,21 @@ function PanelCard({ p, data }) {
             {live && <button className="ghost" onClick={() => recuse(j)}>{rec ? 'Undo recuse' : 'Recuse'}</button>}
           </span>);
       })}</div>
-      <table className="rank"><thead><tr><th>Team</th><th>Status</th><th></th></tr></thead>
-        <tbody>{teams.map((t) => (
-          <tr key={t.id} className={t.id === p.current_team ? 'short' : ''}>
+      <h3>Queue <small>drag rows or use the arrows to reorder</small></h3>
+      <table className="rank queue"><thead><tr><th>#</th><th>Team</th><th>Status</th><th></th></tr></thead>
+        <tbody>{teams.map((t, n) => (
+          <tr key={t.id} draggable className={`${t.id === p.current_team ? 'short' : ''} ${drag === t.id ? 'dragging' : ''}`}
+            onDragStart={() => setDrag(t.id)} onDragEnd={() => setDrag(null)}
+            onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag && drag !== t.id) move(drag, t.id); setDrag(null); }}>
+            <td className="grip" title="Drag to reorder">⋮⋮ {n + 1}</td>
             <td><b>{t.name}</b> <small>{t.brand}</small></td>
-            <td>{t.id === p.current_team ? <span className="chip ok">Live</span> : done(t.id) ? <span className="chip tie">Scored</span> : <span className="muted">Waiting</span>}</td>
-            <td><button className="ghost" disabled={t.id === p.current_team} onClick={() => show(t.id)}>Show</button></td></tr>))}</tbody></table>
+            <td>{t.id === p.current_team ? <span className="chip ok">Live</span> : done(t.id) ? <span className="chip tie">Scored</span> : next?.id === t.id ? <span className="chip nxt">Up next</span> : <span className="muted">Waiting</span>}</td>
+            <td className="qa">
+              <button className="ghost" aria-label={`Move ${t.name} up`} disabled={n === 0} onClick={() => nudge(t.id, -1)}>↑</button>
+              <button className="ghost" aria-label={`Move ${t.name} down`} disabled={n === teams.length - 1} onClick={() => nudge(t.id, 1)}>↓</button>
+              <button className="ghost" disabled={t.id === p.current_team} onClick={() => show(t.id)}>Show</button></td></tr>))}
+          {drag && <tr className="enddrop" onDragOver={(e) => e.preventDefault()} onDrop={() => { move(drag, null); setDrag(null); }}><td colSpan={4}>Drop here to move to the end</td></tr>}
+        </tbody></table>
     </section>
   );
 }
@@ -176,7 +201,7 @@ function PanelSetup({ p, ps, pool, data, settings }) {
             <td><input placeholder="PIN" className="mono" value={nj.pin} maxLength={4} inputMode="numeric" onChange={(e) => setNj({ ...nj, pin: e.target.value.replace(/\D/g, '') })} /></td>
             <td><button className="primary" onClick={addJudge}>Add judge</button></td></tr></tbody></table>
       <p className="err">{err}</p>
-      <h3>Teams ({p.team_ids.length})</h3>
+      <h3>Teams ({p.team_ids.length}) <small>queue order is set on the Live tab</small></h3>
       <div className="toolbar"><input placeholder="Search teams" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="ghost" onClick={() => setTeams([...new Set([...p.team_ids, ...avail.map((t) => t.id)])])}>Add all shown</button>
         <button className="ghost" onClick={() => setTeams([])}>Clear</button></div>

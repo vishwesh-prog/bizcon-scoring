@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
 
 const calls = [];
@@ -16,11 +16,26 @@ vi.mock('../src/supabase', () => ({
 }));
 import Admin from '../src/Admin';
 
+afterEach(cleanup);
 describe('panel push', () => {
   it('shows the next team to the whole panel', () => {
     render(<Admin onLogout={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /Show first team: Team Alpha/ }));
     expect(calls).toEqual([{ t: 'panels', p: { current_team: 't1' }, c: 'id', v: 'p1' }]);
+  });
+  it('reorders the queue by drag and drop', () => {
+    calls.length = 0;
+    render(<Admin onLogout={() => {}} />);
+    const rows = screen.getAllByRole('row').filter((r) => r.getAttribute('draggable') === 'true');
+    fireEvent.dragStart(rows[1]);
+    fireEvent.drop(rows[0]);
+    expect(calls[0]).toEqual({ t: 'panels', p: { team_ids: ['t2', 't1'] }, c: 'id', v: 'p1' });
+  });
+  it('moves a team down with the arrow', () => {
+    calls.length = 0;
+    render(<Admin onLogout={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Move Team Alpha down' }));
+    expect(calls[0].p.team_ids).toEqual(['t2', 't1']);
   });
   it('shows a specific team with the row button', () => {
     calls.length = 0;

@@ -57,6 +57,9 @@ input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--
 .crest span{font:var(--fs-md) var(--font-display)}.crest b{color:var(--gold);font-size:var(--fs-md)}
 .pin{width:12rem;min-height:3.5rem;text-align:center;font-size:var(--fs-lg);letter-spacing:.5em;padding-left:.9em;border:2px solid var(--maroon)}
 
+.link{font-size:var(--fs-xs);font-weight:var(--fw-bold);border-radius:99px;padding:0 var(--s3);line-height:1.8;background:#ffffff22}
+.link::before{content:"● ";color:var(--gold)}
+.link.live::before{color:#7be08b}
 /* ===== Judge screen ===== */
 .judge{max-width:760px;margin:0 auto;padding:var(--s5) var(--s4) var(--s7)}
 .team{border-left:6px solid var(--gold);padding-left:var(--s4);margin-bottom:var(--s5)}
@@ -96,6 +99,13 @@ input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--
 .onscreen b{font:var(--fs-lg) var(--font-display);color:var(--muted);font-weight:var(--fw-regular)}
 .onscreen.live{background:#f6efd9;border:1px solid var(--gold);color:var(--ink)}
 .onscreen.live b{color:var(--maroon)}
+.queue td.grip{cursor:grab;color:var(--muted);white-space:nowrap;user-select:none}
+.queue tr.dragging{opacity:.4}
+.queue .qa{white-space:nowrap;text-align:right}
+.queue .qa button{min-height:2rem;padding:0 var(--s2)}
+.queue tr.enddrop td{text-align:center;color:var(--purple);border:2px dashed var(--purple);background:var(--purple-l)}
+.chip.nxt{background:var(--purple-l);color:var(--purple)}
+.panel h3 small{font-family:var(--font-body);margin-left:var(--s2)}
 .chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .jchip{display:flex;align-items:center;gap:var(--s2);border:1px solid var(--line);border-radius:99px;padding:var(--s1) var(--s2) var(--s1) var(--s3);font-size:var(--fs-sm)}
 .jchip em{font-style:normal;color:var(--muted);font-size:var(--fs-xs)}
