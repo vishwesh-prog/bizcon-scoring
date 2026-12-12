@@ -26,10 +26,12 @@ export default function Judge({ id, onLogout }) {
   const [rounds] = useTable('rounds');
   const [st] = useTable('settings');
   const [teams] = useTable('teams');
+  const [panels] = useTable('panels');
   const [mine, reload, ready] = useTable('scores', { col: 'judge_id', val: id, live: false, ord: 'id' });
   const me = js[0], settings = st[0];
   const round = rounds.find((r) => r.id === me?.round);
-  const team = teams.find((t) => t.id === me?.current_team);
+  const panel = panels.find((p) => p.id === me?.panel_id);
+  const team = teams.find((t) => t.id === panel?.current_team);
   const [pcts, setPcts] = useState({});
   const [msg, setMsg] = useState('');
 
@@ -44,11 +46,12 @@ export default function Judge({ id, onLogout }) {
   if (!me || !round || !settings) return <p className="load">Loading…</p>;
 
   const head = (
-    <header className="bar"><span className="brand">BizCon 2026</span><span className="who">{me.name} · {ROUND_NAMES[me.round]} · Panel {me.panel}</span><button className="ghost" onClick={onLogout}>Sign out</button></header>
+    <header className="bar"><span className="brand">BizCon 2026</span><span className="who">{me.name} · {ROUND_NAMES[me.round]} · {panel?.name ?? 'No panel'}</span><button className="ghost" onClick={onLogout}>Sign out</button></header>
   );
   if (round.status !== 'open') {
     return <>{head}<main className="closed"><h1>{settings.banner}</h1><p>{settings.instruction}</p></main></>;
   }
+  if (team && me.recused.includes(team.id)) return <>{head}<main className="closed"><h1>You are not scoring this team</h1><p>The organisers have recused you for {team.name}. Please wait for the next team.</p></main></>;
   if (!team) return <>{head}<main className="closed"><h1>Waiting for the next team</h1><p>The next team will appear here when the organisers send it.</p></main></>;
 
   const crit = criteriaFor(me.round, settings.audience_vote);

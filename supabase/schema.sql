@@ -1,4 +1,4 @@
--- BizCon 2026 scoring: run once in Supabase SQL editor.
+-- BizCon 2026 scoring (panel-based). Run once in the Supabase SQL editor on a fresh project.
 create table settings (
   id int primary key default 1 check (id = 1),
   admin_pin text not null default '0000',
@@ -18,12 +18,19 @@ insert into rounds values (1,'Brand video','closed',10),(2,'Problem-solving pitc
 
 create table teams (
   id uuid primary key default gen_random_uuid(),
-  name text not null,
-  brand text,
-  pitch text,
+  name text not null, brand text, pitch text,
   extra jsonb not null default '{}',
   max_round int not null default 1,   -- highest round the team is in
   tie_pri int                         -- admin's manual tie decision (lower ranks first)
+);
+
+-- A panel is a group of judges who score the same teams. The admin pushes teams to the panel.
+create table panels (
+  id uuid primary key default gen_random_uuid(),
+  round int not null references rounds(id),
+  name text not null,
+  team_ids uuid[] not null default '{}',
+  current_team uuid                    -- the team on every judge's screen in this panel
 );
 
 create table judges (
@@ -31,9 +38,8 @@ create table judges (
   name text not null,
   pin text not null unique check (pin ~ '^[0-9]{4}$'),
   round int not null references rounds(id),
-  panel text not null default 'A',
-  team_ids uuid[] not null default '{}',
-  current_team uuid
+  panel_id uuid references panels(id) on delete cascade,
+  recused uuid[] not null default '{}'  -- teams this judge must not score (conflict of interest)
 );
 
 create table scores (
@@ -46,18 +52,16 @@ create table scores (
   updated_at timestamptz not null default now(),
   primary key (judge_id, team_id, criterion)
 );
-
 create table penalties (team_id uuid primary key references teams(id) on delete cascade, amount numeric not null default 0);
 create table audience (team_id uuid primary key references teams(id) on delete cascade, score numeric not null check (score between 0 and 10));
 
--- Live updates
-alter publication supabase_realtime add table settings, rounds, teams, judges, scores, penalties, audience;
-
--- Access is PIN-only by design, so the anon key reads and writes these tables.
+alter publication supabase_realtime add table settings, rounds, teams, panels, judges, scores, penalties, audience;
 alter table settings disable row level security;
 alter table rounds disable row level security;
 alter table teams disable row level security;
+alter table panels disable row level security;
 alter table judges disable row level security;
 alter table scores disable row level security;
 alter table penalties disable row level security;
 alter table audience disable row level security;
+grant all on all tables in schema public to anon, authenticated;

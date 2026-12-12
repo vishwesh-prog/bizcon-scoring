@@ -15,3 +15,6 @@ React + Vite UI on Vercel, Supabase for data, PINs and live updates.
 - Carry-over: admin presses "Move shortlist to Round N" in Results.
 - Penalty: typed by admin (button applies 5). Audience vote: typed by admin per team until the reel platform exists.
 - PINs are stored readable. RLS is off (PIN-only access), so treat the anon key as semi-private.
+
+## Workflow
+See `docs/WORKFLOW.md`. Teams are pushed to **panels**, not individual judges. Fresh installs: run `supabase/schema.sql`.

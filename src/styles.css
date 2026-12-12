@@ -86,7 +86,21 @@ input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--
 /* ===== Admin ===== */
 .notice{display:flex;align-items:center;gap:var(--s4);flex-wrap:wrap;background:var(--purple-l);border-left:6px solid var(--purple);border-radius:var(--r-ctl);padding:var(--s3) var(--s4);margin:var(--s3) 0;font-size:var(--fs-sm)}
 .notice.warn{background:#f6efd9;border-left-color:var(--gold)}
-.checks label.dim{opacity:.5}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:var(--s4);margin-top:var(--s4);align-items:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-top:6px solid var(--purple);border-radius:var(--r-box);padding:var(--s4);display:grid;gap:var(--s3)}
+.panel header{display:flex;justify-content:space-between;align-items:center;gap:var(--s3)}
+.panel h3{margin:0}
+.panel .title{font:var(--fs-md) var(--font-display);color:var(--maroon);border-color:transparent;background:transparent;min-width:0;flex:1}
+.panel .title:hover,.panel .title:focus{border-color:var(--line);background:#fff}
+.onscreen{display:grid;gap:var(--s1);background:var(--paper);border:1px dashed var(--line);border-radius:var(--r-ctl);padding:var(--s3) var(--s4);color:var(--muted)}
+.onscreen b{font:var(--fs-lg) var(--font-display);color:var(--muted);font-weight:var(--fw-regular)}
+.onscreen.live{background:#f6efd9;border:1px solid var(--gold);color:var(--ink)}
+.onscreen.live b{color:var(--maroon)}
+.chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.jchip{display:flex;align-items:center;gap:var(--s2);border:1px solid var(--line);border-radius:99px;padding:var(--s1) var(--s2) var(--s1) var(--s3);font-size:var(--fs-sm)}
+.jchip em{font-style:normal;color:var(--muted);font-size:var(--fs-xs)}
+.jchip em.ok{color:#2f7a3a;font-weight:var(--fw-bold)}
+.jchip button{min-height:1.75rem;padding:0 var(--s2);font-size:var(--fs-xs)}
 .admin{padding:var(--s5);max-width:1200px;margin:0 auto}
 .toolbar{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;margin:var(--s3) 0}
 .seg{display:flex;flex-wrap:wrap;gap:var(--s1)}
