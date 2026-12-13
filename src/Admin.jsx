@@ -3,11 +3,12 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { sb, useTable } from './supabase';
 import { criteriaFor, compute, marksOf, ROUND_NAMES } from './scoring';
+import Loading from './Loading';
 
 const TABS = ['Teams', 'Panels', 'Judges', 'Settings', 'Live', 'Results'];
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
 
-export default function Admin({ onLogout }) {
+export default function Admin({ onLogout, pin, defaultPin, onPin }) {
   const [tab, setTabRaw] = useState(() => { const h = decodeURIComponent(window.location.hash.slice(1)); return TABS.includes(h) ? h : 'Live'; });
   const setTab = (t) => { setTabRaw(t); window.history.replaceState(null, '', '#' + t); };
   const [round, setRoundRaw] = useState(() => +sessionStorage.getItem('bz-round') || 1);
@@ -21,24 +22,25 @@ export default function Admin({ onLogout }) {
   const [pens] = useTable('penalties');
   const [aud] = useTable('audience');
   const settings = stArr[0];
-  if (!settings) return <p className="load">Loading…</p>;
+  if (!settings) return <Loading />;
   const data = {
     teams, judges, panels, scores, aud: settings.audience_vote,
     penalties: Object.fromEntries(pens.map((p) => [p.team_id, p.amount])),
     audience: Object.fromEntries(aud.map((a) => [a.team_id, a.score])),
   };
-  const P = { data, rounds: [...rounds].sort((a, b) => a.id - b.id), settings, go: setTab, round, setRound };
+  const P = { data, rounds: [...rounds].sort((a, b) => a.id - b.id), settings, go: setTab, round, setRound, pin, onPin };
   return (
     <>
-      <header className="bar"><span className="brand">BizCon 2026 · Admin</span>
+      <header className="bar"><img className="logo-sm" src="/logo-white.png" alt="" /><span className="brand">BizCon 2026 · Admin</span>
         <nav>{TABS.map((t, i) => <button key={t} className={t === tab ? 'tab on' : 'tab'} onClick={() => setTab(t)}>{i + 1}. {t}</button>)}</nav>
         <button className="ghost" onClick={onLogout}>Sign out</button></header>
       <main className="admin">
+        {defaultPin && <div className="notice warn"><span>The admin PIN is still the default <b>0000</b>. Anyone who guesses it can change scores.</span><button className="primary" onClick={() => setTab('Settings')}>Change it now</button></div>}
         <h2>{tab}</h2>
         {tab === 'Teams' && <Teams {...P} />}
         {tab === 'Panels' && <Panels {...P} />}
         {tab === 'Judges' && <Judges {...P} />}
-        {tab === 'Settings' && <Rounds {...P} />}
+        {tab === 'Settings' && <Rounds {...P} data={data} />}
         {tab === 'Live' && <Live {...P} />}
         {tab === 'Results' && <Results {...P} />}
       </main>
@@ -86,7 +88,12 @@ function PanelCard({ p, data }) {
   const live = teams.find((t) => t.id === p.current_team);
   const i = live ? teams.indexOf(live) : -1;
   const next = [...teams.slice(i + 1), ...teams.slice(0, i + 1)].find((t) => t.id !== p.current_team && !done(t.id));
-  const show = (id) => sb.from('panels').update({ current_team: id }).eq('id', p.id);
+  const pending = live ? need(live.id).filter((j) => !scored(j, live.id)) : [];
+  const show = (id) => {
+    if (live && id !== p.current_team && pending.length &&
+      !window.confirm(`${pending.length} judge${pending.length > 1 ? 's have' : ' has'} not saved scores for ${live.name} yet. Move on anyway?`)) return;
+    return sb.from('panels').update({ current_team: id }).eq('id', p.id);
+  };
   const save = (order) => { setLocal(order); sb.from('panels').update({ team_ids: order }).eq('id', p.id); };
   const move = (id, beforeId) => {
     const rest = ids.filter((x) => x !== id);
@@ -201,9 +208,9 @@ function Judges({ data, settings }) {
   const [msg, setMsg] = useState('');
   const panels = [...data.panels].sort((a, b) => a.round - b.round || byName(a, b));
   const label = (p) => `Round ${p.round} · ${p.name}`;
-  const used = () => new Set([settings.admin_pin, ...data.judges.map((j) => j.pin)]);
+  const used = () => new Set(['0000', ...data.judges.map((j) => j.pin)]);
   const randomPin = (taken) => { for (let i = 0; i < 1000; i++) { const p = String(Math.floor(Math.random() * 10000)).padStart(4, '0'); if (!taken.has(p)) { taken.add(p); return p; } } return ''; };
-  const pinOk = (pin, self) => /^\d{4}$/.test(pin) && pin !== settings.admin_pin && !data.judges.some((j) => j.pin === pin && j.id !== self);
+  const pinOk = (pin, self) => /^\d{4}$/.test(pin) && !data.judges.some((j) => j.pin === pin && j.id !== self);
   const panelOf2 = (id) => panels.find((p) => p.id === id);
 
   async function add() {
@@ -398,30 +405,55 @@ function Teams({ data }) {
     Papa.parse(file, { header: true, skipEmptyLines: true, complete: async ({ data: rows }) => {
       const out = rows.map((o) => ({ name: pick(o, /team/i) || pick(o, /^name$/i), brand: pick(o, /brand/i), pitch: pick(o, /pitch/i), extra: o })).filter((x) => x.name);
       if (!out.length) return setMsg('No teams found. The file needs a header row with a team name column.');
-      const { error } = await sb.from('teams').insert(out);
-      setMsg(error ? error.message : `Added ${out.length} teams.`);
+      const seen = new Set(data.teams.map((t) => t.name.trim().toLowerCase()));
+      const fresh = out.filter((x) => { const k = x.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+      if (!fresh.length) return setMsg(`All ${out.length} teams are already added.`);
+      const { error } = await sb.from('teams').insert(fresh);
+      setMsg(error ? error.message : `Added ${fresh.length} teams${out.length > fresh.length ? `, skipped ${out.length - fresh.length} duplicates` : ''}.`);
     } });
     e.target.value = '';
   }
   const upd = (id, k, v) => sb.from('teams').update({ [k]: v }).eq('id', id);
+  async function removeTeam(t) {
+    if (!window.confirm(`Delete ${t.name} and all its scores?`)) return;
+    await Promise.all(data.panels.filter((p) => p.team_ids.includes(t.id) || p.current_team === t.id)
+      .map((p) => sb.from('panels').update({ team_ids: p.team_ids.filter((x) => x !== t.id), current_team: p.current_team === t.id ? null : p.current_team }).eq('id', p.id)));
+    await sb.from('teams').delete().eq('id', t.id);
+  }
   return (
     <>
       <div className="toolbar"><label className="file">Upload CSV<input type="file" accept=".csv" onChange={upload} /></label><span className="muted">Columns: team name, brand name, one-line pitch. Other columns are kept.</span><span>{msg}</span></div>
       <div className="form">
         {['name', 'brand', 'pitch'].map((k) => <label key={k}>{k === 'name' ? 'Team name' : k === 'brand' ? 'Brand name' : 'One-line pitch'}<input value={n[k]} onChange={(e) => setN({ ...n, [k]: e.target.value })} /></label>)}
-        <button className="primary" disabled={!n.name.trim()} onClick={async () => { await sb.from('teams').insert({ ...n, name: n.name.trim() }); setN({ name: '', brand: '', pitch: '' }); }}>Add team</button>
+        <button className="primary" disabled={!n.name.trim()} onClick={async () => { if (data.teams.some((t) => t.name.trim().toLowerCase() === n.name.trim().toLowerCase())) return setMsg(`${n.name.trim()} is already added.`); await sb.from('teams').insert({ ...n, name: n.name.trim() }); setMsg(''); setN({ name: '', brand: '', pitch: '' }); }}>Add team</button>
       </div>
       <table className="rank"><thead><tr><th>Team</th><th>Brand</th><th>Pitch</th><th>Round</th><th></th></tr></thead>
         <tbody>{[...data.teams].sort(byName).map((t) => (
           <tr key={t.id}>{['name', 'brand', 'pitch'].map((k) => <td key={k}><input className="cell" defaultValue={t[k] ?? ''} onBlur={(e) => e.target.value !== (t[k] ?? '') && upd(t.id, k, e.target.value)} /></td>)}
-            <td>{t.max_round}</td><td><button className="ghost" onClick={() => window.confirm(`Delete ${t.name}?`) && sb.from('teams').delete().eq('id', t.id)}>Delete</button></td></tr>))}</tbody></table>
+            <td>{t.max_round}</td><td><button className="ghost" onClick={() => removeTeam(t)}>Delete</button></td></tr>))}</tbody></table>
     </>
   );
 }
 
 /* ---------- Rounds and settings ---------- */
-function Rounds({ rounds, settings }) {
+function Rounds({ rounds, settings, data, pin, onPin }) {
   const setS = (patch) => sb.from('settings').update(patch).eq('id', 1);
+  const [np, setNp] = useState('');
+  const [pm, setPm] = useState('');
+  async function toggleAudience(on) {
+    const r1 = new Set(data.judges.filter((j) => j.round === 1).map((j) => j.id));
+    if (data.scores.some((x) => r1.has(x.judge_id)) &&
+      !window.confirm('Round 1 already has scores. Switching the audience vote changes the judges’ criteria list, so existing marks for merged criteria will not add up. Switch only before judging starts. Continue?')) return;
+    setS({ audience_vote: on });
+  }
+  async function changePin() {
+    if (!/^\d{4}$/.test(np)) return setPm('The new PIN must be exactly 4 digits.');
+    const { data: res, error } = await sb.rpc('change_admin_pin', { p_old: pin, p_new: np });
+    const text = { ok: 'Admin PIN changed. Use it next time you sign in.', pin_in_use: 'A judge already uses that PIN.', invalid_pin: 'The new PIN must be exactly 4 digits.', wrong_current_pin: 'Your session PIN is out of date. Sign out and sign in again.' };
+    if (error) return setPm('Could not reach the server. Try again.');
+    if (res === 'ok') { onPin(np); setNp(''); }
+    setPm(text[res] || 'Could not change the PIN.');
+  }
   return (
     <>
       <div className="cards">{rounds.map((r) => (
@@ -432,10 +464,11 @@ function Rounds({ rounds, settings }) {
           <label>{r.id === 3 ? 'Winners' : 'Shortlist size N'}<input type="number" min="1" defaultValue={r.shortlist_n} onBlur={(e) => sb.from('rounds').update({ shortlist_n: Math.max(1, +e.target.value || 1) }).eq('id', r.id)} /></label>
         </div>))}</div>
       <div className="form col">
-        <label className="switch"><input type="checkbox" checked={settings.audience_vote} onChange={(e) => setS({ audience_vote: e.target.checked })} />Round 1 audience vote on (judge criteria change to the 90-mark list)</label>
+        <label className="switch"><input type="checkbox" checked={settings.audience_vote} onChange={(e) => toggleAudience(e.target.checked)} />Round 1 audience vote on (judge criteria change to the 90-mark list)</label>
         <label>Event banner (closed-round screen)<input defaultValue={settings.banner} onBlur={(e) => setS({ banner: e.target.value })} /></label>
         <label>One-line instruction for judges<input defaultValue={settings.instruction} onBlur={(e) => setS({ instruction: e.target.value })} /></label>
-        <label>Admin PIN<input className="mono" defaultValue={settings.admin_pin} maxLength={4} inputMode="numeric" onBlur={(e) => /^\d{4}$/.test(e.target.value) ? setS({ admin_pin: e.target.value }) : (e.target.value = settings.admin_pin)} /></label>
+        <label>New admin PIN<div className="toolbar"><input className="mono" value={np} maxLength={4} inputMode="numeric" onChange={(e) => setNp(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => e.key === 'Enter' && changePin()} /><button onClick={changePin}>Change admin PIN</button></div></label>
+        <p className="msg" role="status">{pm}</p>
       </div>
     </>
   );

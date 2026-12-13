@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useState } from 'react';
 
-export const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
+export const configured = Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
+export const sb = createClient(import.meta.env.VITE_SUPABASE_URL || 'http://localhost', import.meta.env.VITE_SUPABASE_ANON_KEY || 'missing');
 
 // Loads a table and keeps it fresh: realtime changes, optional polling (ms), and a refresh when the tab wakes up.
 // opts: {col,val} filter, ord, live=false to skip realtime, poll=ms. Returns [rows, reload, ready, status].

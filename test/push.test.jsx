@@ -8,7 +8,7 @@ const DB = {
   panels: [{ id: 'p1', round: 1, name: 'Panel 1', team_ids: ['t1', 't2'], current_team: null }],
   judges: [{ id: 'j1', name: 'J1', pin: '1111', round: 1, panel_id: 'p1', recused: [] }, { id: 'j2', name: 'J2', pin: '1112', round: 1, panel_id: 'p1', recused: [] }],
   rounds: [{ id: 1, name: 'x', status: 'open', shortlist_n: 3 }, { id: 2, name: 'y', status: 'closed', shortlist_n: 3 }, { id: 3, name: 'z', status: 'closed', shortlist_n: 3 }],
-  settings: [{ id: 1, admin_pin: '0000', audience_vote: false, banner: 'b', instruction: 'i' }], scores: [], penalties: [], audience: [],
+  settings: [{ id: 1, audience_vote: false, banner: 'b', instruction: 'i' }], scores: [], penalties: [], audience: [],
 };
 vi.mock('../src/supabase', () => ({
   useTable: (t) => [DB[t] || [], () => {}, true],
@@ -16,7 +16,7 @@ vi.mock('../src/supabase', () => ({
 }));
 import Admin from '../src/Admin';
 import { beforeEach } from 'vitest';
-beforeEach(() => { window.location.hash = ''; calls.length = 0; });
+beforeEach(() => { window.location.hash = ''; calls.length = 0; window.confirm = () => true; });
 
 afterEach(cleanup);
 describe('panel push', () => {

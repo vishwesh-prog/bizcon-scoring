@@ -72,7 +72,7 @@ export function compute(round, { teams, judges, scores, penalties, audience, aud
     });
     const pen = round === 1 ? +(penalties[t.id] ?? 0) : 0;
     const au = round === 1 && aud ? +(audience[t.id] ?? 0) : 0;
-    return { ...t, judges: jids.length, avg, pen, au, per, pri: t.tie_pri, score: avg == null ? null : avg + au - pen };
+    return { ...t, judges: jids.length, avg, pen, au, per, pri: t.tie_pri, score: avg == null ? null : Math.max(0, Math.min(100, avg + au - pen)) };
   });
   const cmp = (a, b) => {
     if (a.score == null || b.score == null) return (a.score == null) - (b.score == null);
