@@ -4,6 +4,26 @@ import { useCallback, useEffect, useState } from 'react';
 export const configured = Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
 export const sb = createClient(import.meta.env.VITE_SUPABASE_URL || 'http://localhost', import.meta.env.VITE_SUPABASE_ANON_KEY || 'missing');
 
+// supabase-js only sends a request when its result is awaited. Button handlers often fire a write and move on,
+// which silently did nothing. Make every write (insert/update/upsert/delete) send itself once the call chain
+// is built, and share that single request with anyone who also awaits it.
+function eager(builder) {
+  const realThen = builder.then.bind(builder);
+  let sent;
+  builder.then = (ok, fail) => { sent ??= new Promise((res, rej) => realThen(res, rej)); return sent.then(ok, fail); };
+  queueMicrotask(() => builder.then(() => {}, () => {}));
+  return builder;
+}
+const baseFrom = sb.from.bind(sb);
+sb.from = (table) => {
+  const q = baseFrom(table);
+  for (const m of ['insert', 'update', 'upsert', 'delete']) {
+    const f = q[m].bind(q);
+    q[m] = (...args) => eager(f(...args));
+  }
+  return q;
+};
+
 // Loads a table and keeps it fresh: realtime changes, optional polling (ms), and a refresh when the tab wakes up.
 // opts: {col,val} filter, ord, live=false to skip realtime, poll=ms. Returns [rows, reload, ready, status].
 export function useTable(table, { col, val, ord, live = true, poll = 0 } = {}) {
